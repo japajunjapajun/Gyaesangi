@@ -1,0 +1,161 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KBOOTP 성적 계산기</title><style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#14181f;--mut:#667085;--bd:#d6dae1;--ac:#1d6fd8}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1218;--card:#171d27;--fg:#e8ecf2;--mut:#93a0b3;--bd:#2a3342;--ac:#5aa2ff}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Noto Sans KR",sans-serif;padding:16px max(16px,env(safe-area-inset-left))}
+.w{max-width:900px;margin:0 auto}h1{font-size:20px;margin:4px 0}h2{font-size:15px;margin:0 0 8px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:12px 0}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;min-width:0;margin-top:12px}.g .c{margin-top:0}
+.r{display:grid;grid-template-columns:84px 1fr 40px;gap:8px;align-items:center;margin:6px 0}
+.pr{display:grid;grid-template-columns:90px 1fr 40px;gap:8px;align-items:center;margin:6px 0}.pr label{display:flex;gap:4px;align-items:center}
+input[type=range]{width:100%}.v{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+select,input[type=number]{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:4px 6px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}.k div{border:1px solid var(--bd);border-radius:8px;padding:8px}
+.k b{display:block;font-size:17px;color:var(--ac)}.k span{font-size:11px;color:var(--mut)}
+button{background:var(--bd);color:var(--fg);border:0;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer}button.on{background:var(--ac);color:#fff}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}th,td{border-bottom:1px solid var(--bd);padding:4px 8px;text-align:right}th:first-child,td:first-child{text-align:left}
+.s{overflow-x:auto}.m{color:var(--mut);font-size:12px}.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+</style></head><body><div class="w">
+<h1>KBOOTP 성적 계산기</h1><div class="m">게임 엔진의 타석 확률 공식을 그대로 사용합니다. 20-80 스케일, 리그 평균 = 50. 능력치는 5단위.</div>
+<div class="c"><h2>리그 환경</h2><div class="bar"><button id="e1">타고투저 시즌</button><button id="e2">투고타저 시즌</button><span class="m" id="envn"></span></div>
+<div class="m" style="margin-top:6px">타고투저: 타율 .268 / 출루 .346 / 장타 .404 / OPS .750 / 평균 ERA 4.66 · 투고타저: OPS .727 / 출루 .338 / 장타 .389 / 평균 ERA 4.35 가 목표치. 아래 "리그 평균 선수" 줄에서 엔진이 이를 얼마나 재현하는지 확인할 수 있습니다.</div>
+<div class="r" style="grid-template-columns:84px 1fr 40px"><span>수비(z)</span><input type="range" id="fd" min="-2" max="2" step="0.5" value="0"><span class="v" id="fdv">0</span></div></div>
+<div class="g"><div class="c"><h2>타자</h2><div id="bi"></div><div class="r"><span>시즌 타석</span><input type="range" id="pa" min="100" max="700" step="50" value="600"><span class="v" id="pav">600</span></div></div>
+<div class="c"><h2>투수</h2><div id="pi"></div><div class="m" style="margin:8px 0 2px">구종 (체크한 구종만 구위에 반영, 최소 1개 · 구위 = 0.6×평균 + 0.4×최고)</div><div id="pt"></div>
+<div class="r"><span>유형</span><select id="gb"><option value="N">보통</option><option value="GB">땅볼형</option><option value="FB">뜬공형</option></select><span></span></div>
+<div class="r"><span>보직</span><select id="role"><option value="SP">선발 (규정이닝 144이닝, 체력 50 이상)</option><option value="RP">불펜 (60경기·1이닝)</option></select><span></span></div></div></div>
+<div class="c"><h2>타석당 기대 지표 (이 타자 vs 이 투수)</h2><div class="k" id="o1"></div></div>
+<div class="c"><h2>예상 1시즌 · 타자</h2><div class="s" id="sb"></div></div>
+<div class="c"><h2>예상 1시즌 · 투수 <button id="run" class="on" style="float:right">시뮬레이션 실행</button></h2><div class="s" id="sp"><span class="m">버튼을 누르면 선발은 규정이닝(144이닝) 기준으로 3000경기를 불펜은 20000이닝을 시뮬레이션합니다 (상대: 이 타자 9명).</span></div></div>
+<div class="c"><h2>리그 평균 선수(전 능력치 50) 재현 검증</h2><div class="s" id="lg"></div></div>
+<div class="c"><h2>레이팅별 기준표 (나머지 50, 상대 50)</h2><div id="tb"></div></div>
+</div><script>const C=(x,a,b)=>Math.max(a,Math.min(b,x)),Z=v=>(v-50)/10;
+const kmh=g=>Math.round(130+(g-20)*0.45);
+function probs(b,p,env,fdef){
+  const zc=Z(b.contact),zp=Z(b.power),ze=Z(b.eye),zs=Z(b.speed),zS=Z(p.stuff),zV=Z(p.velocity),zC=Z(p.control);
+  const kP=C(0.172*Math.exp(0.24*zS+0.08*zV)*Math.exp(-0.22*zc)*env.k,0.04,0.45);
+  const bbP=C(0.09*Math.exp(-0.25*zC)*Math.exp(0.22*ze),0.02,0.2);
+  let gb=0.44+(p.gb==='GB'?0.08:p.gb==='FB'?-0.08:0)-0.03*zp;
+  let fb=0.36+(p.gb==='FB'?0.06:p.gb==='GB'?-0.06:0)+0.03*zp;
+  gb=C(gb,0.3,0.6);fb=C(fb,0.2,0.5);
+  const hit=env.hit*Math.exp(0.18*zc)*Math.exp(-0.15*zS)*Math.exp(-0.12*fdef);
+  return {kP,bbP,gb,fb,hGB:C(0.22*hit,0,0.9),hLD:C(0.66*hit,0,0.95),hFB:C(0.24*hit,0,0.9),
+    hr:C(0.06*Math.exp(0.36*zp)*env.hr*Math.exp(-0.08*zS),0,0.3),zs};
+}
+const makeEnv=o=>({hit:1.05*o,hr:Math.pow(o,1.1),k:Math.pow(o,-0.6)});
+// 타석당 결과 확률 (해석적)
+function dist(b,p,env,fdef){
+  const q=probs(b,p,env,fdef),rest=1-q.kP-q.bbP,ld=1-q.gb-q.fb,d={K:q.kP,BB:q.bbP,HR:0,'3B':0,'2B':0,'1B':0,out:0};
+  [['GB',q.gb,q.hGB],['LD',ld,q.hLD],['FB',q.fb,q.hFB]].forEach(([t,w,hp])=>{
+    let pm=w*rest;
+    if(t==='FB'){const h=pm*q.hr;d.HR+=h;pm-=h;}
+    const p3=t==='GB'?0.02:0.035*Math.exp(0.3*q.zs),p2=t==='LD'?0.28:t==='FB'?0.2:0.03;
+    const hit=pm*hp;d['3B']+=hit*p3;d['2B']+=hit*p2;d['1B']+=hit*(1-p3-p2);d.out+=pm-hit;
+  });
+  return d;
+}
+function line(d){
+  const ab=1-d.BB,h=d['1B']+d['2B']+d['3B']+d.HR;
+  const avg=h/ab,obp=h+d.BB,slg=(d['1B']+2*d['2B']+3*d['3B']+4*d.HR)/ab;
+  return {avg,obp,slg,ops:obp+slg,kPct:d.K,bbPct:d.BB,hrPct:d.HR,h,ab};
+}
+function roll(b,p,env,fdef){
+  const q=probs(b,p,env,fdef),x=Math.random();
+  if(x<q.kP)return'K';if(x<q.kP+q.bbP)return'BB';
+  const y=Math.random(),t=y<q.gb?'GB':y<q.gb+q.fb?'FB':'LD';
+  if(t==='FB'&&Math.random()<q.hr)return'HR';
+  const hp=t==='GB'?q.hGB:t==='LD'?q.hLD:q.hFB;
+  if(Math.random()>=hp)return t==='GB'?'GO':t==='LD'?'LO':'FO';
+  const h=Math.random(),p3=t==='GB'?0.02:0.035*Math.exp(0.3*q.zs),p2=t==='LD'?0.28:t==='FB'?0.2:0.03;
+  return h<p3?'3B':h<p3+p2?'2B':'1B';
+}
+function apply(bs,outs,res){
+  const r=bs,B=[0,0,0];let runs=0,oa=0;
+  if(res==='K'||res==='LO'){oa=1;B[0]=r[0];B[1]=r[1];B[2]=r[2];}
+  else if(res==='FO'){oa=1;B[0]=r[0];B[1]=r[1];B[2]=r[2];if(r[2]&&outs<2&&Math.random()<0.6){runs=1;B[2]=0;}}
+  else if(res==='GO'){
+    if(r[0]&&outs<2&&Math.random()<0.5){oa=2;B[1]=r[1];B[2]=r[2];}
+    else{oa=1;if(r[2]){if(outs<2&&Math.random()<0.2)runs=1;else B[2]=r[2];}
+      if(r[1]){if(!B[2])B[2]=r[1];else B[1]=r[1];}
+      if(r[0]){if(!B[1])B[1]=r[0];else B[0]=r[0];}}
+  }else if(res==='BB'){
+    if(r[0]){if(r[1]){if(r[2])runs=1;B[2]=r[1];}else B[2]=r[2];B[1]=r[0];}else{B[1]=r[1];B[2]=r[2];}
+    B[0]=1;
+  }else if(res==='1B'){if(r[2])runs++;if(r[1]){if(Math.random()<0.6)runs++;else B[2]=r[1];}if(r[0])B[1]=r[0];B[0]=1;}
+  else if(res==='2B'){if(r[2])runs++;if(r[1])runs++;if(r[0]){if(Math.random()<0.35)runs++;else B[2]=r[0];}B[1]=1;}
+  else if(res==='3B'){runs=(r[0]?1:0)+(r[1]?1:0)+(r[2]?1:0);B[2]=1;}
+  else if(res==='HR'){runs=1+(r[0]?1:0)+(r[1]?1:0)+(r[2]?1:0);}
+  return {bases:B,outs:outs+oa,runs,oa};
+}
+const limit=st=>C(75+(st-50)*1.1,60,110);
+const pitchesOf=r=>r==='K'?6:r==='BB'?6:5; // 엔진 투구 시퀀스 평균
+// 선발 1경기 (상대 타선 = 같은 타자 9명)
+function start(b,p,env,fdef){
+  const lim=limit(p.stamina);let outs=0,pc=0,runs=0,s={K:0,BB:0,H:0,HR:0,PA:0};
+  while(outs<27){
+    if(pc>=lim||runs>=6||(outs>=15&&runs>=4))break;
+    let bases=[0,0,0],o=0,ir=0;
+    while(o<3){
+      if(pc>=lim&&false)break;
+      const res=roll(b,p,env,fdef);pc+=pitchesOf(res);s.PA++;
+      if(res==='K')s.K++;if(res==='BB')s.BB++;if(res==='HR')s.HR++;if(['1B','2B','3B','HR'].includes(res))s.H++;
+      const a=apply(bases,o,res);bases=a.bases;o=a.outs;ir+=a.runs;
+    }
+    outs+=3;runs+=ir;
+  }
+  return {outs,runs,pc,...s};
+}
+function sim(b,p,env,fdef,n){
+  let O=0,R=0,PC=0,K=0,BB=0,H=0,HR=0,PA=0;
+  for(let i=0;i<n;i++){const r=start(b,p,env,fdef);O+=r.outs;R+=r.runs;PC+=r.pc;K+=r.K;BB+=r.BB;H+=r.H;HR+=r.HR;PA+=r.PA;}
+  const ip=O/3;
+  return {ipStart:ip/n,pcStart:PC/n,era:R*9/ip,k9:K*9/ip,bb9:BB*9/ip,h9:H*9/ip,hr9:HR*9/ip};
+}
+
+const stuffOf=a=>{const v=a.map(x=>x[1]);return 0.6*(v.reduce((s,x)=>s+x,0)/v.length)+0.4*Math.max(...v);};
+function relief(b,p,env,fdef,n){let O=0,R=0,K=0,BB=0,H=0,HR=0;
+ for(let i=0;i<n;i++){let bases=[0,0,0],o=0;while(o<3){const r=roll(b,p,env,fdef);if(r==='K')K++;if(r==='BB')BB++;if(r==='HR')HR++;if(['1B','2B','3B','HR'].includes(r))H++;const a=apply(bases,o,r);bases=a.bases;o=a.outs;R+=a.runs;}O+=3;}
+ const ip=O/3;return{era:R*9/ip,k9:K*9/ip,bb9:BB*9/ip,h9:H*9/ip,hr9:HR*9/ip};}
+
+const $=id=>document.getElementById(id);
+const BK=[['contact','컨택'],['power','파워'],['eye','선구'],['speed','주력']],PK=[['control','제구'],['velocity','구속'],['stamina','체력']];
+const PITCHES=['포심','슬라이더','커브','체인지업','포크','투심','커터','스위퍼','싱커'];
+const val={contact:50,power:50,eye:50,speed:50,control:50,velocity:50,stamina:50};
+const pt={};PITCHES.forEach(n=>pt[n]={on:n==='포심',v:50});
+let ENV=1.01;
+const mk=(el,ks)=>{$(el).innerHTML=ks.map(([k,n])=>`<div class="r"><span>${n}</span><input type="range" min="20" max="80" step="5" value="50" id="s_${k}"><span class="v" id="v_${k}">50</span></div>`).join('');};
+mk('bi',BK);mk('pi',PK);
+$('pt').innerHTML=PITCHES.map(n=>`<div class="pr"><label><input type="checkbox" data-n="${n}" ${n==='포심'?'checked':''}>${n}</label><input type="range" min="20" max="80" step="5" value="50" data-r="${n}"><span class="v" id="pv_${n}">50</span></div>`).join('');
+const f3=x=>x.toFixed(3).replace(/^0/,''),pc=x=>(x*100).toFixed(1)+'%';
+const cell=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
+function cur(){const arr=PITCHES.filter(n=>pt[n].on).map(n=>[n,pt[n].v]);
+ return[{contact:val.contact,power:val.power,eye:val.eye,speed:val.speed},{control:val.control,velocity:val.velocity,stuff:stuffOf(arr),stamina:val.stamina,gb:$('gb').value},makeEnv(ENV),+$('fd').value];}
+const tbl=(h,rows)=>'<table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>';
+function upd(){const[b,p,env,fd]=cur();$('fdv').textContent=fd;$('envn').textContent='엔진 환경값 '+ENV;
+ $('e1').className=ENV===1.01?'on':'';$('e2').className=ENV===0.975?'on':'';
+ const d=dist(b,p,env,fd),l=line(d),PA=+$('pa').value;
+ $('o1').innerHTML=cell(f3(l.avg),'타율')+cell(f3(l.obp),'출루율')+cell(f3(l.slg),'장타율')+cell(f3(l.ops),'OPS')+cell(pc(d.K),'삼진%')+cell(pc(d.BB),'볼넷%')+cell(pc(d.HR),'홈런/타석')+cell(pc(d['2B']+d['3B']),'2·3루타/타석')+cell(Math.round(p.stuff*10)/10,'구위(종합)')+cell(kmh(val.velocity)+'km/h','구속')+cell(Math.round(limit(p.stamina))+'구','투구 한계');
+ const n=x=>Math.round(x*PA),AB=n(l.ab);
+ $('sb').innerHTML=tbl(['타석','타수','안타','2루타','3루타','홈런','볼넷','삼진','타율','출루','장타','OPS'],[[PA,AB,n(d['1B']+d['2B']+d['3B']+d.HR),n(d['2B']),n(d['3B']),n(d.HR),n(d.BB),n(d.K),f3(l.avg),f3(l.obp),f3(l.slg),f3(l.ops)]])+'<div class="m">엔진 기대값 기준(실제 시즌은 ±변동). 타점·득점·도루는 엔진 상황 의존이라 제외.</div>';
+ $('pav').textContent=PA;
+ const E0=env,B0={contact:50,power:50,eye:50,speed:50},P0={stuff:50,velocity:50,control:50,stamina:50,gb:'N'},L0=line(dist(B0,P0,E0,0));
+ $('lg').innerHTML=tbl(['','타율','출루','장타','OPS','삼진%','볼넷%'],[['엔진(선택한 환경)',f3(L0.avg),f3(L0.obp),f3(L0.slg),f3(L0.ops),pc(L0.kPct),pc(L0.bbPct)],['목표 타고투저','.268','.346','.404','.750','-','-'],['목표 투고타저','-','.338','.389','.727','-','-']])+'<div class="m">수비 0 기준. 엔진은 타율이 목표보다 약 .015 높고 볼넷이 많은 구조입니다(출루·장타·OPS는 근접).</div>';}
+function sweep(){const E=makeEnv(ENV),B0={contact:50,power:50,eye:50,speed:50},P0={stuff:50,velocity:50,control:50,stamina:50,gb:'N'};
+ const vs=[30,40,50,60,70,80];const row=(n,fn)=>[n,...vs.map(fn)];
+ const L=(k,v)=>dist({...B0,[k]:v},P0,E,0),Q=(k,v)=>dist(B0,{...P0,[k]:v},E,0);
+ $('tb').innerHTML=tbl(['타자',...vs],[row('컨택 → 타율',v=>f3(line(L('contact',v)).avg)),row('컨택 → 삼진%',v=>pc(L('contact',v).K)),row('파워 → 홈런/타석',v=>pc(L('power',v).HR)),row('파워 → 장타율',v=>f3(line(L('power',v)).slg)),row('선구 → 볼넷%',v=>pc(L('eye',v).BB)),row('주력 → 3루타/타석',v=>pc(L('speed',v)['3B']))])+
+ tbl(['투수',...vs],[row('제구 → 볼넷%',v=>pc(Q('control',v).BB)),row('구위 → 삼진%',v=>pc(Q('stuff',v).K)),row('구위 → 피안타율',v=>f3(line(Q('stuff',v)).avg)),row('구속 → 삼진%',v=>pc(Q('velocity',v).K)),row('구속 → km/h',v=>kmh(v)),row('체력 → 투구 한계',v=>Math.round(limit(v))+'구')]);}
+document.addEventListener('input',e=>{const t=e.target,id=t.id;
+ if(id&&id.startsWith('s_')){val[id.slice(2)]=+t.value;$('v_'+id.slice(2)).textContent=t.value;}
+ if(t.dataset.n){pt[t.dataset.n].on=t.checked;if(!PITCHES.some(n=>pt[n].on)){pt[t.dataset.n].on=true;t.checked=true;}}
+ if(t.dataset.r){pt[t.dataset.r].v=+t.value;$('pv_'+t.dataset.r).textContent=t.value;}
+ upd();});
+$('e1').onclick=()=>{ENV=1.01;upd();sweep();};$('e2').onclick=()=>{ENV=0.975;upd();sweep();};
+$('run').onclick=()=>{const[b,p,env,fd]=cur();const role=$('role').value;let h;
+ if(role==='SP'){if(p.stamina<50){$('sp').innerHTML='<span class="m">체력 50 미만은 선발투수로 기용할 수 없습니다. 체력을 50 이상으로 올리거나 불펜으로 계산하세요.</span>';return;}const s=sim(b,p,env,fd,3000),IP=144,G=Math.round(IP/s.ipStart);
+  h=tbl(['경기','이닝','평균투구수','ERA','삼진','볼넷','피안타','피홈런','K/9','BB/9','H/9','HR/9'],[[G,IP.toFixed(1),Math.round(s.pcStart),s.era.toFixed(2),Math.round(s.k9*IP/9),Math.round(s.bb9*IP/9),Math.round(s.h9*IP/9),Math.round(s.hr9*IP/9),s.k9.toFixed(1),s.bb9.toFixed(1),s.h9.toFixed(1),s.hr9.toFixed(2)]]);}
+ else{const s=relief(b,p,env,fd,20000),G=60,IP=G;
+  h=tbl(['경기','이닝','ERA','삼진','볼넷','피안타','피홈런','K/9','BB/9','H/9','HR/9'],[[G,IP,s.era.toFixed(2),Math.round(s.k9*IP/9),Math.round(s.bb9*IP/9),Math.round(s.h9*IP/9),Math.round(s.hr9*IP/9),s.k9.toFixed(1),s.bb9.toFixed(1),s.h9.toFixed(1),s.hr9.toFixed(2)]]);}
+ $('sp').innerHTML=h+'<div class="m">리그 평균 ERA 목표: 타고투저 4.66 / 투고타저 4.35. 엔진은 평균 선수 기준 약 0.3~0.5 낮게 나옵니다(실책·비자책 없음).</div>';};
+upd();sweep();
+</script></body></html>
